@@ -527,23 +527,21 @@ pub fn draw(f: &mut Frame, app: &App, ui: &AccountsUi) {
             let chars: Vec<char> = url.chars().collect();
             let link: Vec<String> = chars.chunks(w).map(|l| l.iter().collect()).collect();
             let n = link.len() as u16;
-            let r = frame(f, app, w as u16 + 4, n + 15, "Sign in with Google", "c copy link  esc cancel");
+            let r = frame(f, app, w as u16 + 4, n + 13, "Sign in with Google", "c copy link  esc cancel");
             put(f.buffer_mut(), r.x, r.y, "Your browser opened Google's sign-in page.", r.width, fg);
             put(f.buffer_mut(), r.x, r.y + 1, "Sign in and allow Calinator to see and edit your calendars.", r.width, muted);
-            put(f.buffer_mut(), r.x, r.y + 2, "(A “Google hasn't verified this app” page is expected in the beta:", r.width, muted);
-            put(f.buffer_mut(), r.x, r.y + 3, " click Advanced → Go to Calinator.)", r.width, muted);
             let note = match copied {
                 Some(Copied::Clipboard) => "No browser? The link is copied: paste it into one.",
                 Some(Copied::Terminal) => "No browser? The link went to your terminal's clipboard.",
                 _ => "No browser? Open this link (c copies it):",
             };
             if !url.is_empty() {
-                put(f.buffer_mut(), r.x, r.y + 5, note, r.width, muted);
+                put(f.buffer_mut(), r.x, r.y + 3, note, r.width, muted);
             }
             for (i, l) in link.iter().enumerate() {
-                put(f.buffer_mut(), r.x, r.y + 7 + i as u16, l, r.width, accent);
+                put(f.buffer_mut(), r.x, r.y + 5 + i as u16, l, r.width, accent);
             }
-            let y = r.y + 8 + n;
+            let y = r.y + 6 + n;
             match err {
                 Some(e) => put(
                     f.buffer_mut(),
