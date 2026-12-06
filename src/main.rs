@@ -4,7 +4,8 @@ use calinator::store::{Store, data_dir};
 use calinator::{cli, daemon, doctor};
 
 fn fail(msg: &str) -> ! {
-    eprintln!("calinator: {msg}");
+    // Errors can carry server or invite text.
+    eprintln!("calinator: {}", cli::plain(msg));
     std::process::exit(1);
 }
 
@@ -39,7 +40,7 @@ fn main() {
         "doctor" => {
             let checks = doctor::run(&db);
             for c in &checks {
-                println!("{} {:<17} {}", if c.ok { "✓" } else { "⚠" }, c.name, c.detail);
+                println!("{} {:<17} {}", if c.ok { "✓" } else { "⚠" }, c.name, cli::plain(&c.detail));
             }
             if checks.iter().any(|c| !c.ok) {
                 std::process::exit(1);

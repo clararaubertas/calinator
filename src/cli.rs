@@ -140,7 +140,7 @@ fn occ_json(ctx: &Ctx, o: &Occurrence, events: &[Event]) -> Value {
 /// Text from invites and servers, made safe to print to a terminal: control
 /// characters (escape sequences, carriage returns) become spaces. JSON output
 /// needs nothing, because serde_json escapes them.
-fn plain(s: &str) -> String {
+pub fn plain(s: &str) -> String {
     s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect()
 }
 
@@ -548,7 +548,7 @@ fn sync(db: &Path, args: &[String]) -> Result<()> {
                 println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
             } else {
                 for r in &results {
-                    println!("{}", summary(r));
+                    println!("{}", plain(&summary(r)));
                     for n in &r.report.notes {
                         println!("  {}", plain(n));
                     }
@@ -600,7 +600,7 @@ fn accounts(db: &Path, args: &[String]) -> Result<()> {
                     if kept > 0 {
                         extra += &format!(" · {kept} conflict{}", if kept == 1 { "" } else { "s" });
                     }
-                    println!("{state} {} ({}) [{}]{extra}", a.name, a.kind.label(), a.id);
+                    println!("{} {} ({}) [{}]{extra}", plain(&state), plain(&a.name), a.kind.label(), a.id);
                 }
             }
             Ok(())
@@ -692,7 +692,7 @@ pub fn run(db: &Path, cmd: &str, args: &[String]) -> Option<Result<()>> {
         "events" => events(db, args),
         "search" => Ctx::open(db).and_then(|c| search(&c, args)),
         "calendars" => Ctx::open(db).and_then(|c| calendars(&c, args)),
-        "import" => import(db, args).map(|m| println!("{m}")),
+        "import" => import(db, args).map(|m| println!("{}", plain(&m))),
         "sync" => sync(db, args),
         "accounts" => accounts(db, args),
         _ => return None,
