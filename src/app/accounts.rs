@@ -12,7 +12,7 @@ use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 
 use super::App;
-use super::dialogs::{Dialog, draw_input, frame};
+use super::dialogs::{Copied, Dialog, copy, draw_input, frame};
 use super::draw::{c, fill, fit, put, put_right};
 use super::input::Input;
 use crate::accounts::{self, Account, ICLOUD_PASSWORD_PAGE, ICLOUD_URL, Kind};
@@ -114,6 +114,8 @@ pub enum Page {
         rx: Receiver<Result<Account, String>>,
         err: Option<String>,
         again: Option<Account>,
+        /// Where `c` copied the link; `None` until it is pressed.
+        copied: Option<Copied>,
     },
 }
 
@@ -231,14 +233,23 @@ pub fn key(app: &mut App, mut ui: AccountsUi, k: KeyEvent) -> Option<Dialog> {
                 Page::Pick { sel }
             }
         }
-        Page::GoogleWaiting { url, cancel, rx, err, again } => {
+        Page::GoogleWaiting { url, cancel, rx, err, again, mut copied } => {
             if esc {
                 cancel.store(true, Ordering::Relaxed);
                 if again.is_some() { Page::List { sel: 0, confirm: false } } else { Page::Pick { sel: 0 } }
             } else if k.code == KeyCode::Enter && err.is_some() {
                 google_start(again)
             } else {
-                Page::GoogleWaiting { url, cancel, rx, err, again }
+                if k.code == KeyCode::Char('c') && !url.is_empty() {
+                    let how = copy(&url);
+                    app.flash(match how {
+                        Copied::Clipboard => "Link copied",
+                        Copied::Terminal => "Link sent to your terminal's clipboard",
+                        Copied::Failed => "Could not copy: select the link with shift held",
+                    });
+                    copied = Some(how);
+                }
+                Page::GoogleWaiting { url, cancel, rx, err, again, copied }
             }
         }
         Page::Form(mut f) => match k.code {
@@ -327,7 +338,7 @@ fn google_start(again: Option<Account>) -> Page {
         Ok(p) => p,
         Err(e) => {
             let (_, rx) = channel();
-            return Page::GoogleWaiting { url: String::new(), cancel: Arc::default(), rx, err: Some(e), again };
+            return Page::GoogleWaiting { url: String::new(), cancel: Arc::default(), rx, err: Some(e), again, copied: None };
         }
     };
     let url = pending.url().to_string();
@@ -358,7 +369,7 @@ fn google_start(again: Option<Account>) -> Page {
         });
         let _ = tx.send(result);
     });
-    Page::GoogleWaiting { url, cancel, rx, err: None, again }
+    Page::GoogleWaiting { url, cancel, rx, err: None, again, copied: None }
 }
 
 /// Called every tick: finishes a login check.
@@ -510,24 +521,39 @@ pub fn draw(f: &mut Frame, app: &App, ui: &AccountsUi) {
                 pick(f, r, r.y + i as u16, label, i == *sel);
             }
         }
-        Page::GoogleWaiting { url, err, .. } => {
-            let r = frame(f, app, 76, 11, "Sign in with Google", "esc cancel");
+        Page::GoogleWaiting { url, err, copied, .. } => {
+            // The whole link, broken over as many lines as it needs.
+            let w = 80.min(f.area().width.saturating_sub(4)).saturating_sub(4).max(20) as usize;
+            let chars: Vec<char> = url.chars().collect();
+            let link: Vec<String> = chars.chunks(w).map(|l| l.iter().collect()).collect();
+            let n = link.len() as u16;
+            let r = frame(f, app, w as u16 + 4, n + 15, "Sign in with Google", "c copy link  esc cancel");
             put(f.buffer_mut(), r.x, r.y, "Your browser opened Google's sign-in page.", r.width, fg);
             put(f.buffer_mut(), r.x, r.y + 1, "Sign in and allow Calinator to see and edit your calendars.", r.width, muted);
             put(f.buffer_mut(), r.x, r.y + 2, "(A “Google hasn't verified this app” page is expected in the beta:", r.width, muted);
             put(f.buffer_mut(), r.x, r.y + 3, " click Advanced → Go to Calinator.)", r.width, muted);
-            put(f.buffer_mut(), r.x, r.y + 5, "No browser? Open this link:", r.width, muted);
-            put(f.buffer_mut(), r.x, r.y + 6, &fit(url, r.width as usize), r.width, accent);
+            let note = match copied {
+                Some(Copied::Clipboard) => "No browser? The link is copied: paste it into one.",
+                Some(Copied::Terminal) => "No browser? The link went to your terminal's clipboard.",
+                _ => "No browser? Open this link (c copies it):",
+            };
+            if !url.is_empty() {
+                put(f.buffer_mut(), r.x, r.y + 5, note, r.width, muted);
+            }
+            for (i, l) in link.iter().enumerate() {
+                put(f.buffer_mut(), r.x, r.y + 7 + i as u16, l, r.width, accent);
+            }
+            let y = r.y + 8 + n;
             match err {
                 Some(e) => put(
                     f.buffer_mut(),
                     r.x,
-                    r.y + 8,
-                    &format!("⚠ {e}"),
+                    y,
+                    &fit(&format!("⚠ {e}"), r.width as usize),
                     r.width,
                     Style::default().fg(c(musinator_themes::legible(t.error, t.dialog_bg, 4.5))).bg(c(t.dialog_bg)),
                 ),
-                None => put(f.buffer_mut(), r.x, r.y + 8, "Waiting for Google…", r.width, accent),
+                None => put(f.buffer_mut(), r.x, y, "Waiting for Google…", r.width, accent),
             };
         }
         Page::Form(form) | Page::Checking(form, _) => {

@@ -94,19 +94,38 @@ impl Dialog {
     }
 }
 
-/// Puts `text` on the clipboard (Wayland, then X11).
-fn copy(text: &str) -> bool {
+/// Where `copy` put the text.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Copied {
+    /// The system clipboard (a copy tool said it worked).
+    Clipboard,
+    /// Sent to the terminal (OSC 52). Whether the terminal took it is unknown.
+    Terminal,
+    Failed,
+}
+
+/// Puts `text` on the clipboard: Wayland, X11 or macOS tools, else the
+/// terminal's own clipboard (OSC 52, which also works over SSH).
+pub(super) fn copy(text: &str) -> Copied {
+    use base64::Engine;
     use std::io::Write;
     use std::process::{Command, Stdio};
-    for (cmd, args) in [("wl-copy", &[][..]), ("xclip", &["-selection", "clipboard"][..])] {
-        if let Ok(mut child) = Command::new(cmd).args(args).stdin(Stdio::piped()).spawn() {
+    let tools: [(&str, &[&str]); 3] = [("wl-copy", &[]), ("xclip", &["-selection", "clipboard"]), ("pbcopy", &[])];
+    for (cmd, args) in tools {
+        let child = Command::new(cmd).args(args).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+        if let Ok(mut child) = child {
             let ok = child.stdin.take().is_some_and(|mut s| s.write_all(text.as_bytes()).is_ok());
             if ok && child.wait().is_ok_and(|s| s.success()) {
-                return true;
+                return Copied::Clipboard;
             }
         }
     }
-    false
+    let b64 = base64::engine::general_purpose::STANDARD.encode(text);
+    let mut out = std::io::stdout();
+    match write!(out, "\x1b]52;c;{b64}\x07").and_then(|()| out.flush()) {
+        Ok(()) => Copied::Terminal,
+        Err(_) => Copied::Failed,
+    }
 }
 
 // ---------- Event form ----------
@@ -605,7 +624,11 @@ pub fn key(app: &mut App, k: KeyEvent) {
                 None
             }
             (UpdateState::Manual(m), KeyCode::Char('c')) => {
-                app.flash(if copy(&m.cmd) { "Command copied" } else { "Could not copy: select the command with the mouse" });
+                app.flash(match copy(&m.cmd) {
+                    Copied::Clipboard => "Command copied",
+                    Copied::Terminal => "Command sent to your terminal's clipboard",
+                    Copied::Failed => "Could not copy: select the command with the mouse",
+                });
                 Some(Dialog::Update { rel, state: UpdateState::Manual(m) })
             }
             // Installing keeps the dialog open: the result lands in it.
