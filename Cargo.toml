@@ -6,7 +6,7 @@ license = "MIT"
 description = "A modern terminal calendar"
 
 [dependencies]
-base64 = "0.22"
+base64 = "0.23"
 chrono = { version = "0.4.45", features = ["serde"] }
 chrono-tz = "0.10"
 crossterm = "0.29"
