@@ -18,7 +18,7 @@ rrule = "0.14.0"
 rusqlite = { version = "0.41", features = ["bundled"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
-sha2 = "0.10"
+sha2 = "0.11"
 toml = "1"
 ulid = "3.0.0"
 unicode-width = "0.2.3"
