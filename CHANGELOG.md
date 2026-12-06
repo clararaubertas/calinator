@@ -2,6 +2,12 @@
 
 The section for a version is its release note on GitHub, and what Calinator shows when you press `U`.
 
+## v0.1.12
+
+- **Safer output** (thanks Bryan Everly): text from invites and servers can no longer send hidden terminal commands (change the title, clear the screen, overwrite a line) when you run `calinator agenda`, `events list`, `search`, `accounts`, `doctor` and the other commands.
+- **Bar:** event titles with `&`, `<` or `>` show correctly in the Omarchy bar and Waybar.
+- **Join call:** a Google event's call link must be a web link (`https://`) before Calinator opens it, as for .ics invites.
+
 ## v0.1.11
 
 - **Google sign-in screen** (thanks @noroot): shows the whole link, wrapped, and `c` copies it (also over SSH, through your terminal). The old "Google hasn't verified this app" note is gone: Google verified Calinator.
