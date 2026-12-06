@@ -137,8 +137,15 @@ fn occ_json(ctx: &Ctx, o: &Occurrence, events: &[Event]) -> Value {
     })
 }
 
+/// Text from invites and servers, made safe to print to a terminal: control
+/// characters (escape sequences, carriage returns) become spaces. JSON output
+/// needs nothing, because serde_json escapes them.
+fn plain(s: &str) -> String {
+    s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect()
+}
+
 fn line(ctx: &Ctx, o: &Occurrence, events: &[Event]) -> String {
-    let title = events.iter().find(|e| e.id == o.event_id).map(|e| e.title.clone()).unwrap_or_default();
+    let title = events.iter().find(|e| e.id == o.event_id).map(|e| plain(&e.title)).unwrap_or_default();
     let h24 = ctx.settings.clock_24h;
     let when = match o.days {
         Some(_) => "all day".to_string(),
@@ -307,7 +314,7 @@ fn events_delete(ctx: &mut Ctx, args: &[String]) -> Result<()> {
     let (e, group, target, scope) = picked(ctx, args, &["--start", "--scope"])?;
     let ch = edit::delete(&group, &target, scope, ctx.zone, Utc::now());
     ctx.store.apply(&ch).map_err(|x| x.to_string())?;
-    println!("Deleted “{}” ({})", e.title, scope.label().to_lowercase());
+    println!("Deleted “{}” ({})", plain(&e.title), scope.label().to_lowercase());
     Ok(())
 }
 
@@ -358,7 +365,7 @@ fn events_edit(ctx: &mut Ctx, args: &[String]) -> Result<()> {
     if flag(args, "--json") {
         println!("{}", json!({"id": e.id, "title": edited.title, "scope": scope.label().to_lowercase(), "notify": ch.notify}));
     } else {
-        println!("Saved “{}”{what}", edited.title);
+        println!("Saved “{}”{what}", plain(&edited.title));
         if group.iter().any(|x| x.has_guests()) && !ch.notify {
             println!("Guests were not emailed. Add --notify to email them.");
         }
@@ -448,12 +455,18 @@ fn calendars(ctx: &Ctx, args: &[String]) -> Result<()> {
             println!(
                 "{} {}{}",
                 if c.enabled { "●" } else { "○" },
-                c.name,
+                plain(&c.name),
                 if notes.is_empty() { String::new() } else { format!(" ({})", notes.join(", ")) }
             );
         }
     }
     Ok(())
+}
+
+/// Waybar reads the bar's text and tooltip as Pango markup: event titles
+/// must show as typed, not be read as markup.
+fn markup(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
 /// Waybar / Omarchy bar JSON: next event with a countdown.
@@ -491,7 +504,7 @@ pub fn bar(db: &Path) -> Result<()> {
     if tip.is_empty() {
         tip.push("Nothing else today".into());
     }
-    println!("{}", json!({"text": text, "tooltip": tip.join("\n"), "class": class, "alt": class}));
+    println!("{}", json!({"text": markup(&text), "tooltip": markup(&tip.join("\n")), "class": class, "alt": class}));
     Ok(())
 }
 
@@ -537,7 +550,7 @@ fn sync(db: &Path, args: &[String]) -> Result<()> {
                 for r in &results {
                     println!("{}", summary(r));
                     for n in &r.report.notes {
-                        println!("  {n}");
+                        println!("  {}", plain(n));
                     }
                 }
             }
@@ -684,4 +697,24 @@ pub fn run(db: &Path, cmd: &str, args: &[String]) -> Option<Result<()>> {
         "accounts" => accounts(db, args),
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn invite_text_cannot_drive_the_terminal() {
+        assert_eq!(plain("Lunch\x1b]0;pwned\x07 \x1b[2J\rTeam"), "Lunch ]0;pwned   [2J Team");
+        assert_eq!(plain("Café 🎉 – 3pm"), "Café 🎉 – 3pm");
+        assert!(!plain("a\u{9b}31mb\u{7f}").chars().any(char::is_control));
+    }
+
+    #[test]
+    fn bar_text_is_not_read_as_markup() {
+        assert_eq!(markup("Tom & Jerry <b>live</b>"), "Tom &amp; Jerry &lt;b&gt;live&lt;/b&gt;");
+        // Already-escaped text is escaped again, so it shows exactly as typed.
+        assert_eq!(markup("&amp;"), "&amp;amp;");
+        assert_eq!(markup("Standup 9:30 – 10:00"), "Standup 9:30 – 10:00");
+    }
 }

@@ -726,7 +726,8 @@ fn video(v: &Value) -> Option<String> {
         .find(|p| p["entryPointType"].as_str() == Some("video"))
         .and_then(|p| p["uri"].as_str())
         .or(v["hangoutLink"].as_str())
-        .filter(|u| !u.is_empty())
+        // Opened with xdg-open on "Join": only web links, as for .ics invites.
+        .filter(|u| u.starts_with("https://"))
         .map(str::to_string)
 }
 
@@ -1156,6 +1157,21 @@ mod tests {
         let d = delta(&both, &info);
         assert!(d.series.is_empty());
         assert_eq!(d.changes, vec![Change::Deleted("abc".into())]);
+    }
+
+    #[test]
+    fn video_link_must_be_https() {
+        let call = |uri: &str| {
+            let v = json(&format!(
+                r#"{{"id": "e9", "iCalUID": "u9", "start": {{"dateTime": "2026-11-04T10:00:00Z"}}, "end": {{"dateTime": "2026-11-04T11:00:00Z"}},
+                    "conferenceData": {{"entryPoints": [{{"entryPointType": "video", "uri": "{uri}"}}]}}}}"#
+            ));
+            event_from_json(&v, &ny(), None).video
+        };
+        assert_eq!(call("https://zoom.us/j/123").as_deref(), Some("https://zoom.us/j/123"));
+        assert_eq!(call("file:///tmp/evil.desktop"), None);
+        assert_eq!(call("http://example.com/call"), None);
+        assert_eq!(call(""), None);
     }
 
     #[test]
