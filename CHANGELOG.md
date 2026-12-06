@@ -2,6 +2,12 @@
 
 The section for a version is its release note on GitHub, and what Calinator shows when you press `U`.
 
+## v0.1.11
+
+- **Google sign-in screen** (thanks @noroot): shows the whole link, wrapped, and `c` copies it (also over SSH, through your terminal). The old "Google hasn't verified this app" note is gone: Google verified Calinator.
+- **Safer updates** (thanks Bryan Everly): the download is unpacked in Calinator's private data folder instead of the shared temp folder, so no other user on the computer can swap the program during an update. Updates now also work where /tmp is mounted noexec.
+- Build pipeline hardening (thanks Bryan Everly): GitHub Actions pinned to exact versions, read-only tokens in CI.
+
 ## v0.1.10
 
 - **vdirsyncer folders:** only subfolders with calendar data (`.ics` files, or `displayname` / `color`) become calendars; other folders are skipped, and one level deeper is searched too (`~/.calendars/fastmail/work`). An emptied calendar folder stays. Thanks u/carlocapocasa.
