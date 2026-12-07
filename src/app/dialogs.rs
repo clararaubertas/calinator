@@ -729,7 +729,8 @@ fn search(app: &App, q: &str) -> Vec<Occurrence> {
     out
 }
 
-/// Invites still to answer, from today on (one entry per series).
+/// Invites still to answer, from today on (one entry per series), plus the
+/// picked event when the user is one of its guests, so an answer can be changed.
 pub(super) fn invites(app: &App) -> Vec<Occurrence> {
     let from = tz::day_bounds(app.today(), app.zone).0.min(app.now() - Duration::hours(1));
     let to = app.now() + Duration::days(730);
@@ -742,6 +743,13 @@ pub(super) fn invites(app: &App) -> Vec<Occurrence> {
             recur::expand(&group, from, to, app.zone).into_iter().next()
         })
         .collect();
+    if let Some((o, e)) = app.selected()
+        && e.my_status().is_some()
+        && o.end >= from
+        && !out.iter().any(|x| app.event(&x.event_id).is_some_and(|x| x.uid == e.uid && x.calendar == e.calendar))
+    {
+        out.push(o.clone());
+    }
     out.sort_by_key(|o| o.start);
     out
 }
@@ -1038,7 +1046,11 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 put(f.buffer_mut(), r.x + 1, y, &e.title, r.width.saturating_sub(2), st.add_modifier(Modifier::BOLD));
                 let local = tz::local(o.start, app.zone);
                 let from = e.organizer.clone().unwrap_or_default();
-                let line = format!("{} · {} · from {}", local.format("%a %b %-d"), span_label(o, app.zone, app.settings.clock_24h), from);
+                let mut line =
+                    format!("{} · {} · from {}", local.format("%a %b %-d"), span_label(o, app.zone, app.settings.clock_24h), from);
+                if let Some(s) = e.my_status().filter(|s| *s != Partstat::NeedsAction) {
+                    line = format!("{line} · you said {}", s.label());
+                }
                 put(f.buffer_mut(), r.x + 1, y + 1, &line, r.width.saturating_sub(2), st);
             }
         }

@@ -139,7 +139,8 @@ impl Event {
 
     /// The user's own answer, when they are a guest (not the organizer).
     pub fn my_status(&self) -> Option<Partstat> {
-        self.attendees.iter().find(|a| a.me).map(|a| a.status)
+        let organizer = |email: &str| self.organizer.as_deref().is_some_and(|o| o.eq_ignore_ascii_case(email));
+        self.attendees.iter().find(|a| a.me && !organizer(&a.email)).map(|a| a.status)
     }
 
     /// A video link from the `video` field, else the first one found in location or description.

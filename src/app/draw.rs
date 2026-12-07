@@ -941,8 +941,11 @@ pub fn details_lines(app: &App, o: &Occurrence, e: &Event, width: u16) -> Vec<(S
             out.push((fit(&format!("  {mark} {name}{me} · {}", a.status.label()), w), fg));
         }
         // Invites can be answered from today on (see dialogs::invites).
-        if e.my_status() == Some(crate::model::Partstat::NeedsAction) && o.end >= tz::day_bounds(app.today(), app.zone).0 {
-            out.push((format!("  Answer: {} invites", app.keys.hint(Action::Invites)), Style::default().fg(c(t.accent))));
+        if let Some(mine) = e.my_status()
+            && o.end >= tz::day_bounds(app.today(), app.zone).0
+        {
+            let text = if mine == crate::model::Partstat::NeedsAction { "Answer" } else { "Change your answer" };
+            out.push((format!("  {text}: {} invites", app.keys.hint(Action::Invites)), Style::default().fg(c(t.accent))));
         }
     }
     if !e.description.is_empty() {
