@@ -2,6 +2,14 @@
 
 The section for a version is its release note on GitHub, and what Calinator shows when you press `U`.
 
+## v0.2.0
+
+- **Outlook / Microsoft 365.** Add a Microsoft account (`@` → `a` → Outlook): work, school, or a personal outlook.com / hotmail account. Calinator syncs every calendar both ways: events, repeats, moved and deleted single instances, guests and their answers, reminders and Teams links. Sign in once in the browser; the sign-in stays in your keyring.
+  - Outlook keeps one reminder per event (the earliest), and can't hold every kind of repeat: Calinator tells you when one won't fit.
+  - Outlook emails a meeting's guests itself when its organizer changes it.
+  - If your organization only allows apps an admin approved, an admin has to allow Calinator once.
+- Quick add: "team weekly sync every tuesday 9am" keeps "weekly" in the title.
+
 ## v0.1.12
 
 - **Safer output** (thanks Bryan Everly): text from invites and servers can no longer send hidden terminal commands (change the title, clear the screen, overwrite a line) when you run `calinator agenda`, `events list`, `search`, `accounts`, `doctor` and the other commands.

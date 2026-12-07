@@ -360,10 +360,12 @@ pub fn parse(input: &str, now: NaiveDateTime) -> Parsed {
     let mut p = Parsed::default();
     let mut used = vec![false; toks.len()];
     let mut i = 0;
+    // "every …" says more than a bare "weekly", which is then part of the title.
+    let has_every = (0..words.len()).any(|j| words[j] == "every" && repeat(&words[j..]).is_some());
     while i < toks.len() {
         let rest = &words[i..];
         let mut take = 0;
-        if let Some((n, r)) = repeat(rest).filter(|_| p.rrule.is_none()) {
+        if let Some((n, r)) = repeat(rest).filter(|_| p.rrule.is_none() && (!has_every || rest[0] == "every")) {
             p.rrule = Some(r);
             take = n;
         } else if rest.len() >= 2 && rest[0] == "all" && rest[1] == "day" {
@@ -473,6 +475,11 @@ mod tests {
         assert_eq!(p.rrule.as_deref(), Some("FREQ=MONTHLY"));
         let p = parse("1:1 every 2 weeks at 4", now());
         assert_eq!((p.title.as_str(), p.rrule.as_deref(), p.start), ("1:1", Some("FREQ=WEEKLY;INTERVAL=2"), t("16:00")));
+        // A bare "weekly" next to an "every …" is part of the title.
+        let p = parse("team weekly sync every tuesday 9am", now());
+        assert_eq!((p.title.as_str(), p.rrule.as_deref(), p.start), ("team weekly sync", Some("FREQ=WEEKLY;BYDAY=TU"), t("09:00")));
+        let p = parse("weekly review fri", now());
+        assert_eq!(p.rrule.as_deref(), Some("FREQ=WEEKLY"));
     }
 
     #[test]
