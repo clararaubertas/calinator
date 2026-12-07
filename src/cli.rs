@@ -65,15 +65,18 @@ impl Ctx {
     }
 
     fn shown_events(&self) -> Result<Vec<Event>> {
-        let on: Vec<String> = self.store.calendars().map_err(|e| e.to_string())?.into_iter().filter(|c| c.enabled).map(|c| c.id).collect();
-        Ok(self.store.events().map_err(|e| e.to_string())?.into_iter().filter(|e| on.contains(&e.calendar)).collect())
+        let cals = self.store.calendars().map_err(|e| e.to_string())?;
+        let on: Vec<&str> = cals.iter().filter(|c| c.enabled).map(|c| c.id.as_str()).collect();
+        let events = self.settings.without_hidden(self.store.events().map_err(|e| e.to_string())?, &cals);
+        Ok(events.into_iter().filter(|e| on.contains(&e.calendar.as_str())).collect())
     }
 
     /// Events that count for "next" (`--bar`): shown calendars less `next_skip_calendars`.
     fn next_events(&self) -> Result<Vec<Event>> {
         let cals = self.store.calendars().map_err(|e| e.to_string())?;
         let on = self.settings.next_calendars(&cals);
-        Ok(self.store.events().map_err(|e| e.to_string())?.into_iter().filter(|e| on.contains(&e.calendar.as_str())).collect())
+        let events = self.settings.without_hidden(self.store.events().map_err(|e| e.to_string())?, &cals);
+        Ok(events.into_iter().filter(|e| on.contains(&e.calendar.as_str())).collect())
     }
 
     fn today(&self) -> NaiveDate {

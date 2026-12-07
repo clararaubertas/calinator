@@ -58,6 +58,9 @@ pub struct Settings {
     pub update_check: bool,
     /// The first-start question about update checks was answered.
     pub update_asked: bool,
+    /// Repeating events to hide, by calendar name → exact titles, e.g. chores
+    /// on a shared calendar. One-off events with the same title still show.
+    pub hide_repeating: std::collections::HashMap<String, Vec<String>>,
     /// Remapped keys: action id → keys. Missing actions use the defaults.
     pub keys: std::collections::HashMap<String, Vec<String>>,
 }
@@ -91,6 +94,7 @@ impl Default for Settings {
             confirm_quit: false,
             update_check: false,
             update_asked: false,
+            hide_repeating: Default::default(),
             keys: Default::default(),
         }
     }
@@ -127,6 +131,23 @@ impl Settings {
             .iter()
             .filter(|c| c.enabled && !self.next_skip_calendars.iter().any(|n| n.eq_ignore_ascii_case(&c.name)))
             .map(|c| c.id.as_str())
+            .collect()
+    }
+
+    /// Leaves out the repeating events listed in `hide_repeating` (a series,
+    /// its overrides and RDATE events, matched by calendar name and exact title).
+    pub fn without_hidden(&self, events: Vec<crate::model::Event>, calendars: &[crate::model::Calendar]) -> Vec<crate::model::Event> {
+        if self.hide_repeating.is_empty() {
+            return events;
+        }
+        let hidden: Vec<(&str, &Vec<String>)> =
+            calendars.iter().filter_map(|c| self.hide_repeating.get(&c.name).map(|titles| (c.id.as_str(), titles))).collect();
+        events
+            .into_iter()
+            .filter(|e| {
+                let repeats = e.rrule.is_some() || e.recurrence_id.is_some() || !e.rdates.is_empty();
+                !(repeats && hidden.iter().any(|(id, titles)| *id == e.calendar && titles.contains(&e.title)))
+            })
             .collect()
     }
 
@@ -228,5 +249,40 @@ mod tests {
         let s = Settings::from_toml("next_skip_calendars = [\"weather\"]\n").unwrap();
         assert_eq!(s.next_calendars(&cals), ["w"]);
         assert_eq!(Settings::default().next_calendars(&cals), ["w", "x"]);
+    }
+
+    #[test]
+    fn hide_repeating_hides_only_listed_series_on_that_calendar() {
+        use crate::model::{Calendar, Event};
+        let cal = |id: &str, name: &str| Calendar {
+            id: id.into(),
+            name: name.into(),
+            color: "#89b4fa".into(),
+            enabled: true,
+            default: false,
+            account: "local".into(),
+            read_only: false,
+            remote: None,
+        };
+        let ev = |id: &str, cal: &str, title: &str, rrule: Option<&str>| Event {
+            id: id.into(),
+            calendar: cal.into(),
+            title: title.into(),
+            rrule: rrule.map(Into::into),
+            ..Default::default()
+        };
+        let cals = [cal("s", "Shared"), cal("m", "Mine")];
+        let moved = Event { recurrence_id: Some(Default::default()), ..ev("moved", "s", "Water plants", None) };
+        let events = vec![
+            ev("series", "s", "Water plants", Some("FREQ=WEEKLY")),
+            moved,
+            ev("once", "s", "Water plants", None),
+            ev("other", "s", "Teach", Some("FREQ=WEEKLY")),
+            ev("mine", "m", "Water plants", Some("FREQ=WEEKLY")),
+        ];
+        let s = Settings::from_toml("[hide_repeating]\nShared = [\"Water plants\"]\n").unwrap();
+        let ids: Vec<String> = s.without_hidden(events.clone(), &cals).into_iter().map(|e| e.id).collect();
+        assert_eq!(ids, ["once", "other", "mine"]);
+        assert_eq!(Settings::default().without_hidden(events, &cals).len(), 5);
     }
 }

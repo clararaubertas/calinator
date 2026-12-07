@@ -243,8 +243,8 @@ impl App {
     }
 
     pub fn reload(&mut self) {
-        self.events = self.store.events().unwrap_or_default();
         self.calendars = self.store.calendars().unwrap_or_default();
+        self.events = self.settings.without_hidden(self.store.events().unwrap_or_default(), &self.calendars);
         self.accounts = self.store.accounts().unwrap_or_default();
         self.conflicts = self.store.conflicts().map(|c| c.len()).unwrap_or(0);
         self.pending = self.store.pending().map(|p| p.iter().map(|(_, n)| *n as usize).sum()).unwrap_or(0);

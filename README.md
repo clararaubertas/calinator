@@ -70,6 +70,13 @@ If the file has a mistake, Calinator keeps using the last good settings and tell
 
 **Leave calendars out of "next":** the next event in the status line and in `calinator --bar` comes from every shown calendar. To skip some (weather, a partner's calendar) while still seeing them in the views, list them by name: `next_skip_calendars = ["Weather", "Holidays"]`.
 
+**Hide repeating chores:** to keep a calendar but not its routine entries (say, "Water plants" every week on a shared calendar), list repeating event titles per calendar. One-off events with the same title still show:
+
+```toml
+[hide_repeating]
+"Family" = ["Water plants", "Take out recycling"]
+```
+
 **Transparent background:** Settings → Transparent background (or `transparent = true` in the file) leaves the theme's background out, so your terminal's own background, transparency or blur shows through. Dialogs stay solid.
 
 | Key | Action |
