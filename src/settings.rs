@@ -47,6 +47,9 @@ pub struct Settings {
     pub notifications: bool,
     /// Show the next event in the Omarchy bar (`calinator --bar`).
     pub show_in_bar: bool,
+    /// Calendars (by name) left out of "next": the status line and `--bar`.
+    /// They still show in the views. E.g. ["Weather", "Holidays"].
+    pub next_skip_calendars: Vec<String>,
     /// Ask before the app closes.
     pub confirm_quit: bool,
     /// Look for a new version on GitHub once a day (asked at the first start).
@@ -81,6 +84,7 @@ impl Default for Settings {
             agenda_days: 14,
             notifications: true,
             show_in_bar: true,
+            next_skip_calendars: Vec::new(),
             confirm_quit: false,
             update_check: false,
             update_asked: false,
@@ -113,6 +117,16 @@ pub fn config_path() -> PathBuf {
 }
 
 impl Settings {
+    /// Ids of the calendars whose events count for "next" (status line and
+    /// `--bar`): the shown ones, less `next_skip_calendars`.
+    pub fn next_calendars<'a>(&self, calendars: &'a [crate::model::Calendar]) -> Vec<&'a str> {
+        calendars
+            .iter()
+            .filter(|c| c.enabled && !self.next_skip_calendars.iter().any(|n| n.eq_ignore_ascii_case(&c.name)))
+            .map(|c| c.id.as_str())
+            .collect()
+    }
+
     /// The config file when there is one and it reads; else the copy in the
     /// store; defaults for anything missing.
     pub fn load(store: &Store) -> Self {
@@ -193,5 +207,23 @@ mod tests {
         assert_eq!(mine.rows_per_hour, Settings::default().rows_per_hour);
         // Typos are reported, not silently dropped.
         assert!(Settings::from_toml("clock_24h = maybe").is_err());
+    }
+
+    #[test]
+    fn next_skips_hidden_and_listed_calendars() {
+        let cal = |id: &str, name: &str, enabled: bool| crate::model::Calendar {
+            id: id.into(),
+            name: name.into(),
+            color: "#89b4fa".into(),
+            enabled,
+            default: false,
+            account: "local".into(),
+            read_only: false,
+            remote: None,
+        };
+        let cals = [cal("w", "Work", true), cal("x", "Weather", true), cal("h", "Hidden", false)];
+        let s = Settings::from_toml("next_skip_calendars = [\"weather\"]\n").unwrap();
+        assert_eq!(s.next_calendars(&cals), ["w"]);
+        assert_eq!(Settings::default().next_calendars(&cals), ["w", "x"]);
     }
 }

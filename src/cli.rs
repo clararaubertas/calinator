@@ -69,6 +69,13 @@ impl Ctx {
         Ok(self.store.events().map_err(|e| e.to_string())?.into_iter().filter(|e| on.contains(&e.calendar)).collect())
     }
 
+    /// Events that count for "next" (`--bar`): shown calendars less `next_skip_calendars`.
+    fn next_events(&self) -> Result<Vec<Event>> {
+        let cals = self.store.calendars().map_err(|e| e.to_string())?;
+        let on = self.settings.next_calendars(&cals);
+        Ok(self.store.events().map_err(|e| e.to_string())?.into_iter().filter(|e| on.contains(&e.calendar.as_str())).collect())
+    }
+
     fn today(&self) -> NaiveDate {
         tz::local(Utc::now(), self.zone).date()
     }
@@ -477,7 +484,7 @@ pub fn bar(db: &Path) -> Result<()> {
         return Ok(());
     }
     let now = Utc::now();
-    let events = ctx.shown_events()?;
+    let events = ctx.next_events()?;
     let occs = recur::expand(&events, now - Duration::hours(12), now + Duration::days(2), ctx.zone);
     let timed: Vec<&Occurrence> = occs.iter().filter(|o| !o.all_day && o.end > now).collect();
     let title = |o: &Occurrence| events.iter().find(|e| e.id == o.event_id).map(|e| e.title.clone()).unwrap_or_default();
