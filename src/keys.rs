@@ -28,6 +28,7 @@ pub enum Action {
     ViewWeek,
     ViewMonth,
     ViewAgenda,
+    TogglePanes,
     Search,
     QuickAdd,
     NewEvent,
@@ -84,6 +85,7 @@ actions! {
     ViewWeek "view_week" "Views" "Week" ["w"];
     ViewMonth "view_month" "Views" "Month" ["m"];
     ViewAgenda "view_agenda" "Views" "Agenda" ["g"];
+    TogglePanes "toggle_panes" "Views" "Show / hide side panes" ["b"];
     Search "search" "Views" "Search events" ["/"];
     QuickAdd "quick_add" "Events" "Quick add" ["a"];
     NewEvent "new_event" "Events" "New event (full form)" ["A"];

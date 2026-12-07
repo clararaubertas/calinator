@@ -88,6 +88,7 @@ If the file has a mistake, Calinator keeps using the last good settings and tell
 | `i` | invites: `y` yes, `m` maybe, `n` no |
 | `/` | search events |
 | `tab` | next pane; in the left pane `space` shows / hides a calendar |
+| `b` | show / hide the side panes |
 | `T` · `S` · `?` | themes · settings · help |
 | `U` | update Calinator |
 | `@` | accounts · `s` sync now · `!` sync conflicts |
