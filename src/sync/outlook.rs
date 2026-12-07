@@ -291,7 +291,11 @@ impl Provider for Outlook {
                 self.send(Method::Patch, &self.event_url(&master_id), Some(&Value::Object(body).to_string()))?;
             }
             if !organizer {
-                self.answer(&master_id, m.my_status(), b.my_status(), notify)?;
+                // An answer sent to the organizer goes out even when Outlook
+                // already has it: Outlook keeps "accepted" when the organizer
+                // moves a meeting, while the organizer's calendar resets it.
+                let was = if notify { None } else { b.my_status() };
+                self.answer(&master_id, m.my_status(), was, notify)?;
             }
         }
 
@@ -332,7 +336,8 @@ impl Provider for Outlook {
                 self.send(Method::Patch, &self.event_url(&id), Some(&Value::Object(body).to_string()))?;
             }
             if !organizer {
-                self.answer(&id, o.my_status(), base_o.my_status(), notify)?;
+                let was = if notify { None } else { base_o.my_status() };
+                self.answer(&id, o.my_status(), was, notify)?;
             }
         }
         let v = self.read_event(&master_id)?;

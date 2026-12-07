@@ -221,3 +221,30 @@ fn a_guest_answers_instead_of_editing_the_guest_list() {
     assert_eq!(serde_json::from_str::<Value>(&accept.body).unwrap(), json!({ "sendResponse": true }));
     assert!(!reqs.iter().any(|r| r.method == "PATCH"), "a guest's answer is not a guest-list edit: {reqs:?}");
 }
+
+#[test]
+fn answering_again_resends_when_the_organizer_should_hear_it() {
+    // Outlook kept "accepted" after the organizer moved the meeting; the organizer's
+    // calendar reset it. Answering again (notify) must reach the organizer.
+    let accepted = || {
+        let mut v = series("M3", None, false);
+        v["responseStatus"] = json!({ "response": "accepted" });
+        v
+    };
+    let (base, seen) = serve(Box::new(move |r| match (r.method.as_str(), r.path.as_str()) {
+        ("GET", "/v1.0/me") => me(),
+        ("GET", "/v1.0/me/calendars/CAL1/events") => (200, json!({ "value": [{ "id": "M3", "type": "seriesMaster" }] })),
+        ("GET", "/v1.0/me/events/M3") => (200, accepted()),
+        ("POST", "/v1.0/me/events/M3/accept") => (202, Value::Null),
+        _ => (404, json!({})),
+    }));
+    let mut g = outlook(&base);
+    let Some(calinator::sync::Change::Upsert(obj)) = g.pull("CAL1", None).unwrap().changes.pop() else { panic!("no series") };
+    let mine = obj.events[0].clone();
+    assert_eq!(mine.my_status(), Some(Partstat::Accepted));
+    let accepts = |seen: &Arc<Mutex<Vec<Seen>>>| seen.lock().unwrap().iter().filter(|r| r.path.ends_with("/accept")).count();
+    g.put("CAL1", Some("M3"), &obj.etag, Some(&obj.raw), std::slice::from_ref(&mine), false).unwrap();
+    assert_eq!(accepts(&seen), 0, "a quiet save sends no answer");
+    g.put("CAL1", Some("M3"), &obj.etag, Some(&obj.raw), &[mine], true).unwrap();
+    assert_eq!(accepts(&seen), 1, "answering sends it again");
+}
