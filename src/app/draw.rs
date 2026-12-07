@@ -940,7 +940,8 @@ pub fn details_lines(app: &App, o: &Occurrence, e: &Event, width: u16) -> Vec<(S
             };
             out.push((fit(&format!("  {mark} {name}{me} · {}", a.status.label()), w), fg));
         }
-        if e.my_status() == Some(crate::model::Partstat::NeedsAction) {
+        // Invites can be answered from today on (see dialogs::invites).
+        if e.my_status() == Some(crate::model::Partstat::NeedsAction) && o.end >= tz::day_bounds(app.today(), app.zone).0 {
             out.push((format!("  Answer: {} invites", app.keys.hint(Action::Invites)), Style::default().fg(c(t.accent))));
         }
     }
@@ -965,8 +966,11 @@ fn details_pane(f: &mut Frame, app: &mut App, area: Rect) {
     };
     let color = app.calendar(&o.calendar).map(|cal| calendar_color(&t, &cal.color)).unwrap_or(t.accent);
     let lines = details_lines(app, o, e, inner.width.saturating_sub(3));
-    for (k, (l, st)) in lines.iter().enumerate() {
-        let y = inner.y + 1 + k as u16;
+    // Scrolls (↑/↓ while focused) no further than the last line.
+    let visible = inner.height.saturating_sub(1) as usize;
+    app.details_scroll = app.details_scroll.min(lines.len().saturating_sub(visible));
+    for (k, (l, st)) in lines.iter().enumerate().skip(app.details_scroll) {
+        let y = inner.y + 1 + (k - app.details_scroll) as u16;
         if y >= inner.y + inner.height {
             break;
         }

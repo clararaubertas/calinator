@@ -123,6 +123,8 @@ pub struct App {
     pub restart: Option<std::path::PathBuf>,
     /// The event form asked for `$EDITOR` (opened by the run loop).
     pub open_editor: bool,
+    /// First line shown in the details pane (wide screens).
+    pub details_scroll: usize,
 }
 
 enum UpdateMsg {
@@ -170,6 +172,7 @@ impl App {
             updates: channel(),
             restart: None,
             open_editor: false,
+            details_scroll: 0,
             settings,
             store,
         };
@@ -377,6 +380,45 @@ impl App {
         } else {
             self.slot = m as u32;
             self.select_at_cursor();
+        }
+    }
+
+    /// ↑/↓ in day and week views. On a picked event: first the events side by
+    /// side with it (same start), then the slot just past its end or before
+    /// its start, so a long event is left in one press.
+    fn move_vertical(&mut self, dir: i32) {
+        let Some(cur) = self.sel.filter(|i| !self.occs[*i].all_day) else {
+            self.move_slot(dir);
+            return self.last_twin_from_below(dir);
+        };
+        let o = self.occs[cur].clone();
+        let mut twins: Vec<usize> =
+            self.on_day(self.day).into_iter().filter(|i| !self.occs[*i].all_day && self.occs[*i].start == o.start).collect();
+        twins.sort_unstable();
+        if let Some(p) = twins.iter().position(|i| *i == cur) {
+            let next = if dir > 0 { twins.get(p + 1) } else { p.checked_sub(1).and_then(|q| twins.get(q)) };
+            if let Some(n) = next {
+                self.sel = Some(*n);
+                return;
+            }
+        }
+        let step = self.slot_minutes() as i32;
+        let day_start = tz::day_bounds(self.day, self.zone).0;
+        let mins = |t: DateTime<Utc>| (t - day_start).num_minutes().clamp(0, 1440) as i32;
+        let target = if dir > 0 { (mins(o.end) + step - 1) / step * step } else { mins(o.start) / step * step - step };
+        let steps = (target - self.slot as i32) / step;
+        self.move_slot(if dir > 0 { steps.max(1) } else { steps.min(-1) });
+        self.last_twin_from_below(dir);
+    }
+
+    /// Coming up from below, side-by-side events are walked from the last.
+    fn last_twin_from_below(&mut self, dir: i32) {
+        if dir < 0
+            && let Some(s) = self.sel
+        {
+            let start = self.occs[s].start;
+            let last = self.on_day(self.day).into_iter().filter(|i| !self.occs[*i].all_day && self.occs[*i].start == start).max();
+            self.sel = last.or(self.sel);
         }
     }
 
@@ -600,6 +642,18 @@ impl App {
                 _ => {}
             }
         }
+        // The details pane scrolls; the calendar under it stays where it is.
+        if self.focus == Focus::Details {
+            match a {
+                Action::Down | Action::PageDown => {
+                    return self.details_scroll += if a == Action::Down { 1 } else { 10 };
+                }
+                Action::Up | Action::PageUp => {
+                    return self.details_scroll = self.details_scroll.saturating_sub(if a == Action::Up { 1 } else { 10 });
+                }
+                _ => {}
+            }
+        }
         match a {
             Action::Quit => {
                 if self.settings.confirm_quit {
@@ -634,12 +688,12 @@ impl App {
                 _ => self.go_to(self.day + Dur::days(1)),
             },
             Action::Down => match self.view {
-                View::Day | View::Week => self.move_slot(1),
+                View::Day | View::Week => self.move_vertical(1),
                 View::Month => self.go_to(self.day + Dur::days(7)),
                 View::Agenda => self.step_event(1),
             },
             Action::Up => match self.view {
-                View::Day | View::Week => self.move_slot(-1),
+                View::Day | View::Week => self.move_vertical(-1),
                 View::Month => self.go_to(self.day - Dur::days(7)),
                 View::Agenda => self.step_event(-1),
             },
@@ -680,6 +734,7 @@ impl App {
                     }
                 } else if self.wide {
                     self.focus = Focus::Details;
+                    self.details_scroll = 0;
                 } else {
                     self.dialog = Some(Dialog::Details { scroll: 0 });
                 }
@@ -699,7 +754,12 @@ impl App {
                 Some(url) => self.open_link(&url),
                 None => self.flash("No video link in this event"),
             },
-            Action::Invites => self.dialog = Some(Dialog::Invites { sel: 0 }),
+            Action::Invites => {
+                // Open on the selected event when it is one of them.
+                let uid = self.selected().map(|(_, e)| e.uid.clone());
+                let sel = dialogs::invites(self).iter().position(|o| self.event(&o.event_id).map(|e| &e.uid) == uid.as_ref()).unwrap_or(0);
+                self.dialog = Some(Dialog::Invites { sel });
+            }
             Action::Sync => {
                 if self.accounts.is_empty() {
                     self.flash(format!("No online accounts yet. Add one with {}", self.keys.hint(Action::Accounts)));

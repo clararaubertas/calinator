@@ -486,7 +486,7 @@ pub fn key(app: &mut App, k: KeyEvent) {
             if back || app.keys.is(Action::Open, &k) {
                 None
             } else if app.keys.is(Action::Down, &k) {
-                Some(Dialog::Details { scroll: scroll + 1 })
+                Some(Dialog::Details { scroll: (scroll + 1).min(details_max_scroll(app)) })
             } else if app.keys.is(Action::Up, &k) {
                 Some(Dialog::Details { scroll: scroll.saturating_sub(1) })
             } else if app.keys.action(&k).is_some_and(|a| matches!(a, Action::Edit | Action::Delete | Action::Join | Action::Invites)) {
@@ -729,20 +729,31 @@ fn search(app: &App, q: &str) -> Vec<Occurrence> {
     out
 }
 
-/// Unanswered invites from now on, each once.
-fn invites(app: &App) -> Vec<Occurrence> {
-    let now = app.now();
+/// Invites still to answer, from today on (one entry per series).
+pub(super) fn invites(app: &App) -> Vec<Occurrence> {
+    let from = tz::day_bounds(app.today(), app.zone).0.min(app.now() - Duration::hours(1));
+    let to = app.now() + Duration::days(730);
     let mut out: Vec<Occurrence> = app
         .events
         .iter()
         .filter(|e| e.my_status() == Some(Partstat::NeedsAction) && e.recurrence_id.is_none())
         .filter_map(|e| {
             let group: Vec<Event> = app.events.iter().filter(|x| x.uid == e.uid).cloned().collect();
-            recur::expand(&group, now - Duration::hours(1), now + Duration::days(730), app.zone).into_iter().next()
+            recur::expand(&group, from, to, app.zone).into_iter().next()
         })
         .collect();
     out.sort_by_key(|o| o.start);
     out
+}
+
+/// How far the event popup can scroll: its lines past what fits on screen
+/// (the same sizes `draw` uses).
+fn details_max_scroll(app: &App) -> usize {
+    let Some((o, e)) = app.selected() else { return 0 };
+    let n = details_lines(app, o, e, 60).len();
+    let rows = crossterm::terminal::size().map_or(24, |s| s.1);
+    let h = (n as u16 + 5).min(rows.saturating_sub(4));
+    n.saturating_sub(h.saturating_sub(4) as usize)
 }
 
 // ---------- Drawing ----------

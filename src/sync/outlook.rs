@@ -47,7 +47,7 @@ const UID_PROP: &str = "String {9b4f369f-a0f3-49b0-a1f7-9ef0453ed966} Name Calin
 /// The event fields Calinator reads.
 const FIELDS: &str = "id,iCalUId,subject,body,location,start,end,isAllDay,isCancelled,isOrganizer,type,seriesMasterId,\
 recurrence,originalStart,originalStartTimeZone,organizer,attendees,isReminderOn,reminderMinutesBeforeStart,onlineMeeting,\
-lastModifiedDateTime,changeKey";
+lastModifiedDateTime,changeKey,responseStatus";
 /// Times in UTC, bodies as plain text.
 const PREFER: &str = "outlook.timezone=\"UTC\", outlook.body-content-type=\"text\"";
 
@@ -452,7 +452,9 @@ fn object(v: &Value, me: &[String]) -> RemoteObject {
     }
     RemoteObject {
         href: v["id"].as_str().unwrap_or_default().to_string(),
-        etag: tags.join(","),
+        // "2:": what Calinator reads changed (a guest's own answer), so copies
+        // stored by 0.2.0 are read again once.
+        etag: format!("2:{}", tags.join(",")),
         events,
         raw: json!({ "master": master, "exceptions": exceptions }).to_string(),
     }
@@ -497,6 +499,15 @@ fn event_from_json(v: &Value, me: &[String], series: Option<Tz>) -> Event {
         updated: v["lastModifiedDateTime"].as_str().and_then(parse_utc).unwrap_or_default(),
         ..Event::default()
     };
+    // A guest's own answer is in `responseStatus`; the guest list keeps what
+    // the organizer sent ("none").
+    if v["isOrganizer"].as_bool() == Some(false)
+        && let Some(r) = v["responseStatus"]["response"].as_str()
+    {
+        for a in e.attendees.iter_mut().filter(|a| a.me) {
+            a.status = partstat(r);
+        }
+    }
     let series_zone = series.unwrap_or(zone);
     e.recurrence_id = v["originalStart"].as_str().and_then(parse_utc).map(|t| {
         let local = tz::local(t, series_zone);
@@ -914,7 +925,7 @@ mod tests {
     #[test]
     fn series_with_changed_and_deleted_instances_is_one_object() {
         let obj = object(&series(), &[ME.into()]);
-        assert_eq!((obj.href.as_str(), obj.etag.as_str()), ("AAMk-master", "ck1,ck2"));
+        assert_eq!((obj.href.as_str(), obj.etag.as_str()), ("AAMk-master", "2:ck1,ck2"));
         let m = &obj.events[0];
         assert_eq!((m.uid.as_str(), m.tz.as_str()), ("01kcalinatoruid", "Asia/Dubai"));
         assert_eq!((m.start, m.end), (dt("2026-12-07 09:00"), dt("2026-12-07 09:30")));
@@ -942,6 +953,23 @@ mod tests {
         let mut v = series();
         v.as_object_mut().unwrap().remove("singleValueExtendedProperties");
         assert_eq!(object(&v, &[]).events[0].uid, "040000008200E0");
+    }
+
+    #[test]
+    fn a_guests_own_answer_comes_from_response_status() {
+        let v = json(
+            r#"{"id": "i1", "isOrganizer": false, "responseStatus": {"response": "accepted"},
+                "start": {"dateTime": "2026-12-08T06:00:00.0000000", "timeZone": "UTC"},
+                "end": {"dateTime": "2026-12-08T06:30:00.0000000", "timeZone": "UTC"},
+                "organizer": {"emailAddress": {"address": "boss@example.com"}},
+                "attendees": [
+                    {"type": "required", "status": {"response": "none"}, "emailAddress": {"address": "steve@contoso.com"}},
+                    {"type": "required", "status": {"response": "none"}, "emailAddress": {"address": "kim@example.com"}}
+                ]}"#,
+        );
+        let e = event_from_json(&v, &[ME.into()], None);
+        assert_eq!(e.my_status(), Some(Partstat::Accepted));
+        assert_eq!(e.attendees[1].status, Partstat::NeedsAction, "other guests keep what the organizer sent");
     }
 
     #[test]
