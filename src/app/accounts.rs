@@ -23,8 +23,13 @@ use crate::sync::Provider;
 use crate::sync::caldav::CalDav;
 use crate::sync::vdir::{self, Vdir};
 
-/// Kinds offered when adding, in order. The welcome page offers the first three.
-const KINDS: [Kind; 4] = [Kind::Google, Kind::ICloud, Kind::CalDav, Kind::Vdir];
+/// Kinds offered when adding, in order. The welcome page offers the first four.
+const KINDS: [Kind; 5] = [Kind::Google, Kind::Outlook, Kind::ICloud, Kind::CalDav, Kind::Vdir];
+
+/// The service whose sign-in page a kind opens.
+fn service(kind: Kind) -> &'static str {
+    if kind == Kind::Outlook { "Microsoft" } else { "Google" }
+}
 
 pub struct Form {
     kind: Kind,
@@ -107,8 +112,9 @@ pub enum Page {
     Form(Form),
     /// Checking the login on a thread.
     Checking(Form, Receiver<Result<Account, String>>),
-    /// Google's sign-in page is open in the browser.
-    GoogleWaiting {
+    /// Google's or Microsoft's sign-in page is open in the browser.
+    SignIn {
+        kind: Kind,
         url: String,
         cancel: Arc<AtomicBool>,
         rx: Receiver<Result<Account, String>>,
@@ -168,14 +174,14 @@ pub fn key(app: &mut App, mut ui: AccountsUi, k: KeyEvent) -> Option<Dialog> {
     let up = matches!(k.code, KeyCode::Up | KeyCode::Char('k'));
     ui.page = match ui.page {
         Page::Welcome { mut sel } => {
-            if esc || (k.code == KeyCode::Enter && sel == 3) {
+            if esc || (k.code == KeyCode::Enter && sel == 4) {
                 let _ = app.store.set_meta("welcomed", "1");
                 return None;
             }
             if down {
-                sel = (sel + 1) % 4;
+                sel = (sel + 1) % 5;
             } else if up {
-                sel = (sel + 3) % 4;
+                sel = (sel + 4) % 5;
             } else if k.code == KeyCode::Enter {
                 let _ = app.store.set_meta("welcomed", "1");
                 return Some(Dialog::Accounts(AccountsUi { page: start(KINDS[sel]) }));
@@ -233,12 +239,12 @@ pub fn key(app: &mut App, mut ui: AccountsUi, k: KeyEvent) -> Option<Dialog> {
                 Page::Pick { sel }
             }
         }
-        Page::GoogleWaiting { url, cancel, rx, err, again, mut copied } => {
+        Page::SignIn { kind, url, cancel, rx, err, again, mut copied } => {
             if esc {
                 cancel.store(true, Ordering::Relaxed);
                 if again.is_some() { Page::List { sel: 0, confirm: false } } else { Page::Pick { sel: 0 } }
             } else if k.code == KeyCode::Enter && err.is_some() {
-                google_start(again)
+                sign_in(kind, again)
             } else {
                 if k.code == KeyCode::Char('c') && !url.is_empty() {
                     let how = copy(&url);
@@ -249,7 +255,7 @@ pub fn key(app: &mut App, mut ui: AccountsUi, k: KeyEvent) -> Option<Dialog> {
                     });
                     copied = Some(how);
                 }
-                Page::GoogleWaiting { url, cancel, rx, err, again, copied }
+                Page::SignIn { kind, url, cancel, rx, err, again, copied }
             }
         }
         Page::Form(mut f) => match k.code {
@@ -303,15 +309,15 @@ pub fn key(app: &mut App, mut ui: AccountsUi, k: KeyEvent) -> Option<Dialog> {
 
 fn start(kind: Kind) -> Page {
     match kind {
-        Kind::Google => google_start(None),
+        Kind::Google | Kind::Outlook => sign_in(kind, None),
         k => Page::Form(Form::new(k)),
     }
 }
 
-/// Sign in again to an account (expired Google sign-in, changed password).
+/// Sign in again to an account (expired sign-in, changed password).
 fn again(a: &Account) -> Page {
     match a.kind {
-        Kind::Google => google_start(Some(a.clone())),
+        Kind::Google | Kind::Outlook => sign_in(a.kind, Some(a.clone())),
         k => {
             let mut f = Form::new(k);
             if k == Kind::Vdir {
@@ -330,15 +336,15 @@ fn again(a: &Account) -> Page {
     }
 }
 
-/// Opens Google's sign-in page and waits for it on a thread. `again`: the
-/// account to sign in to again (the same Google account must be picked).
-fn google_start(again: Option<Account>) -> Page {
-    let app = oauth::google_app();
+/// Opens Google's or Microsoft's sign-in page and waits for it on a thread.
+/// `again`: the account to sign in to again (the same account must be picked).
+fn sign_in(kind: Kind, again: Option<Account>) -> Page {
+    let app = if kind == Kind::Outlook { oauth::microsoft_app() } else { oauth::google_app() };
     let pending = match oauth::begin(&app) {
         Ok(p) => p,
         Err(e) => {
             let (_, rx) = channel();
-            return Page::GoogleWaiting { url: String::new(), cancel: Arc::default(), rx, err: Some(e), again, copied: None };
+            return Page::SignIn { kind, url: String::new(), cancel: Arc::default(), rx, err: Some(e), again, copied: None };
         }
     };
     let url = pending.url().to_string();
@@ -349,15 +355,19 @@ fn google_start(again: Option<Account>) -> Page {
     let old = again.clone();
     std::thread::spawn(move || {
         let result = pending.wait(oauth::LOGIN_TIMEOUT, &stop).and_then(|t| {
-            let email = t.email.clone().unwrap_or_else(|| "Google".into());
+            let email = t.email.clone().unwrap_or_else(|| service(kind).into());
             let a = match old {
                 Some(o) if !o.username.eq_ignore_ascii_case(&email) => {
-                    return Err(format!("You signed in as {email}, but this account is {}. Pick that Google account.", o.username));
+                    return Err(format!(
+                        "You signed in as {email}, but this account is {}. Pick that {} account.",
+                        o.username,
+                        service(kind)
+                    ));
                 }
                 Some(o) => Account { error: None, ..o },
                 None => Account {
                     id: new_id(),
-                    kind: Kind::Google,
+                    kind,
                     name: email.clone(),
                     username: email.clone(),
                     addresses: t.email.into_iter().collect(),
@@ -369,12 +379,12 @@ fn google_start(again: Option<Account>) -> Page {
         });
         let _ = tx.send(result);
     });
-    Page::GoogleWaiting { url, cancel, rx, err: None, again, copied: None }
+    Page::SignIn { kind, url, cancel, rx, err: None, again, copied: None }
 }
 
 /// Called every tick: finishes a login check.
 pub fn poll(app: &mut App, ui: &mut AccountsUi) {
-    if let Page::GoogleWaiting { rx, err, .. } = &mut ui.page {
+    if let Page::SignIn { rx, err, .. } = &mut ui.page {
         let Ok(result) = rx.try_recv() else { return };
         match result {
             Ok(a) if app.accounts.iter().any(|x| x.id == a.id) => {
@@ -388,7 +398,7 @@ pub fn poll(app: &mut App, ui: &mut AccountsUi) {
                 match app.store.add_account(&a) {
                     Ok(None) => {}
                     Ok(Some(existing)) => {
-                        // Same Google account again: keep it, with the new sign-in.
+                        // Same account again: keep it, with the new sign-in.
                         let old = app
                             .accounts
                             .iter()
@@ -474,10 +484,10 @@ pub fn draw(f: &mut Frame, app: &App, ui: &AccountsUi) {
     };
     match &ui.page {
         Page::Welcome { sel } => {
-            let r = frame(f, app, 64, 13, "Welcome to Calinator", "enter pick  esc skip");
+            let r = frame(f, app, 64, 14, "Welcome to Calinator", "enter pick  esc skip");
             put(f.buffer_mut(), r.x, r.y, "Add an online calendar, so changes sync both ways", r.width, fg);
             put(f.buffer_mut(), r.x, r.y + 1, "with your phone and the web. You can add more later (@).", r.width, muted);
-            let items = ["Google", "iCloud", "Other (CalDAV: Fastmail, Nextcloud…)", "Only on this computer"];
+            let items = ["Google", "Outlook / Microsoft 365", "iCloud", "Other (CalDAV: Fastmail, Nextcloud…)", "Only on this computer"];
             for (i, it) in items.iter().enumerate() {
                 pick(f, r, r.y + 3 + i as u16, it, i == *sel);
             }
@@ -510,10 +520,11 @@ pub fn draw(f: &mut Frame, app: &App, ui: &AccountsUi) {
             }
         }
         Page::Pick { sel } => {
-            let r = frame(f, app, 56, 9, "Add an account", "enter pick  esc back");
+            let r = frame(f, app, 60, 10, "Add an account", "enter pick  esc back");
             for (i, k) in KINDS.iter().enumerate() {
                 let label = match k {
                     Kind::Google => "Google",
+                    Kind::Outlook => "Outlook / Microsoft 365 (work, school or outlook.com)",
                     Kind::ICloud => "iCloud",
                     Kind::CalDav => "Other (CalDAV: Fastmail, Nextcloud, Radicale…)",
                     Kind::Vdir => "Local folder (vdirsyncer, as khal uses it)",
@@ -521,14 +532,15 @@ pub fn draw(f: &mut Frame, app: &App, ui: &AccountsUi) {
                 pick(f, r, r.y + i as u16, label, i == *sel);
             }
         }
-        Page::GoogleWaiting { url, err, copied, .. } => {
+        Page::SignIn { kind, url, err, copied, .. } => {
+            let service = service(*kind);
             // The whole link, broken over as many lines as it needs.
             let w = 80.min(f.area().width.saturating_sub(4)).saturating_sub(4).max(20) as usize;
             let chars: Vec<char> = url.chars().collect();
             let link: Vec<String> = chars.chunks(w).map(|l| l.iter().collect()).collect();
             let n = link.len() as u16;
-            let r = frame(f, app, w as u16 + 4, n + 13, "Sign in with Google", "c copy link  esc cancel");
-            put(f.buffer_mut(), r.x, r.y, "Your browser opened Google's sign-in page.", r.width, fg);
+            let r = frame(f, app, w as u16 + 4, n + 13, &format!("Sign in with {service}"), "c copy link  esc cancel");
+            put(f.buffer_mut(), r.x, r.y, &format!("Your browser opened {service}'s sign-in page."), r.width, fg);
             put(f.buffer_mut(), r.x, r.y + 1, "Sign in and allow Calinator to see and edit your calendars.", r.width, muted);
             let note = match copied {
                 Some(Copied::Clipboard) => "No browser? The link is copied: paste it into one.",
@@ -551,7 +563,7 @@ pub fn draw(f: &mut Frame, app: &App, ui: &AccountsUi) {
                     r.width,
                     Style::default().fg(c(musinator_themes::legible(t.error, t.dialog_bg, 4.5))).bg(c(t.dialog_bg)),
                 ),
-                None => put(f.buffer_mut(), r.x, y, "Waiting for Google…", r.width, accent),
+                None => put(f.buffer_mut(), r.x, y, &format!("Waiting for {service}…"), r.width, accent),
             };
         }
         Page::Form(form) | Page::Checking(form, _) => {

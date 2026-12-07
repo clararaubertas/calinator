@@ -7,6 +7,7 @@ use super::Provider;
 use super::caldav::CalDav;
 use super::engine::{Report, sync_account};
 use super::google::Google;
+use super::outlook::Outlook;
 use super::vdir::Vdir;
 use crate::accounts::{self, Account, Kind};
 use crate::oauth::{self, OAuthTokens};
@@ -67,11 +68,15 @@ pub fn provider_for(a: &Account) -> Result<Box<dyn Provider>, String> {
             let password = accounts::get_secret(&a.id)?.ok_or("The password is missing from the keyring. Add the account again.")?;
             Ok(Box::new(CalDav::new(&a.url, &a.username, &password).map_err(|e| e.to_string())?))
         }
-        Kind::Google => {
-            let app = oauth::google_app();
-            accounts::get_secret(&a.id)?.ok_or("The Google login is missing from the keyring. Sign in again.")?;
+        Kind::Google | Kind::Outlook => {
+            let service = if a.kind == Kind::Google { "Google" } else { "Microsoft" };
+            accounts::get_secret(&a.id)?.ok_or(format!("The {service} login is missing from the keyring. Sign in again."))?;
             let email = if a.username.is_empty() { a.addresses.first().cloned().unwrap_or_default() } else { a.username.clone() };
-            Ok(Box::new(Google::new(OAuthTokens::new(app, a.id.clone(), None), email)))
+            Ok(if a.kind == Kind::Google {
+                Box::new(Google::new(OAuthTokens::new(oauth::google_app(), a.id.clone(), None), email))
+            } else {
+                Box::new(Outlook::new(OAuthTokens::new(oauth::microsoft_app(), a.id.clone(), None), email))
+            })
         }
         // No secret: vdirsyncer signs in to the server, Calinator only reads the folder.
         Kind::Vdir => Ok(Box::new(Vdir::new(&a.url))),

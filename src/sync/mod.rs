@@ -1,5 +1,5 @@
 //! Two-way sync. A [`Provider`] talks to one service (CalDAV, iCloud,
-//! Google, later Outlook); the engine merges, queues and pushes. Providers
+//! Google, Outlook); the engine merges, queues and pushes. Providers
 //! never touch the store.
 //!
 //! The unit of sync is an *object*: one event, or one repeating series with
@@ -9,9 +9,12 @@ pub mod caldav;
 pub mod engine;
 pub mod fake;
 pub mod google;
+pub mod outlook;
 pub mod runner;
 pub mod state;
 pub mod vdir;
+
+mod winzones;
 
 use crate::model::Event;
 

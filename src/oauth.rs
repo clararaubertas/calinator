@@ -1,6 +1,7 @@
-//! Google sign-in: OAuth 2.0 for installed apps (authorization code + PKCE
-//! S256), with the browser sent back to a one-shot listener on
-//! `http://127.0.0.1:<port>/`.
+//! Google and Microsoft sign-in: OAuth 2.0 for installed apps (authorization
+//! code + PKCE S256), with the browser sent back to a one-shot listener on
+//! the loopback address (`http://127.0.0.1:<port>/`, or `localhost` where the
+//! service wants that name).
 //!
 //! How the app signs in (never on the UI thread; [`Pending::wait`] blocks):
 //!
@@ -63,6 +64,8 @@ pub struct OAuthApp {
     pub scopes: Vec<String>,
     /// Extra query parameters for the browser URL.
     pub extra_auth_params: Vec<(String, String)>,
+    /// Host name in the redirect address (the listener is on 127.0.0.1 either way).
+    pub redirect_host: &'static str,
 }
 
 /// Calinator's own Google client (a "Desktop app" client in Google Cloud).
@@ -98,6 +101,38 @@ pub fn google_app() -> OAuthApp {
         scopes: GOOGLE_SCOPES.iter().map(|s| s.to_string()).collect(),
         // `offline` + `consent`: Google sends a refresh token every time.
         extra_auth_params: vec![("access_type".into(), "offline".into()), ("prompt".into(), "consent".into())],
+        redirect_host: "127.0.0.1",
+    }
+}
+
+/// Calinator's Microsoft app (Entra app registration "Calinator", tenant
+/// Manookian LLC): a public client, so there is no secret; PKCE protects the
+/// sign-in. Any work, school or personal Microsoft account can sign in.
+const MICROSOFT_CLIENT_ID: &str = "b74f95f4-9dd6-4398-b0e6-bc595cbdd34b";
+
+/// Outlook / Microsoft 365 through Microsoft Graph. `CALINATOR_MICROSOFT_CLIENT_ID`
+/// replaces the built-in app (for your own app registration).
+pub fn microsoft_app() -> OAuthApp {
+    let client_id = std::env::var("CALINATOR_MICROSOFT_CLIENT_ID").ok().filter(|v| !v.is_empty());
+    OAuthApp {
+        name: "Microsoft",
+        auth_url: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+        token_url: "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+        client_id: client_id.unwrap_or_else(|| MICROSOFT_CLIENT_ID.to_string()),
+        client_secret: None,
+        scopes: [
+            "offline_access",
+            "openid",
+            "email",
+            "https://graph.microsoft.com/Calendars.ReadWrite",
+            "https://graph.microsoft.com/User.Read",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect(),
+        extra_auth_params: vec![("prompt".into(), "select_account".into())],
+        // The app registration lists http://localhost (any port).
+        redirect_host: "localhost",
     }
 }
 
@@ -128,7 +163,7 @@ pub fn begin(app: &OAuthApp) -> Result<Pending, String> {
     let fail = |e: io::Error| format!("Could not start the login: {e}");
     let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(fail)?;
     listener.set_nonblocking(true).map_err(fail)?;
-    let redirect_uri = format!("http://127.0.0.1:{}/", listener.local_addr().map_err(fail)?.port());
+    let redirect_uri = format!("http://{}:{}/", app.redirect_host, listener.local_addr().map_err(fail)?.port());
     let state = URL_SAFE_NO_PAD.encode(random_bytes::<16>().map_err(fail)?);
     let verifier = URL_SAFE_NO_PAD.encode(random_bytes::<32>().map_err(fail)?);
     let url = auth_url(app, &redirect_uri, &state, &pkce_challenge(&verifier));
@@ -164,7 +199,7 @@ impl Pending {
             form.push(("client_secret", secret.as_str()));
         }
         let reply = post_form(self.app.token_url, &form).map_err(|e| format!("Login failed: {e}"))?;
-        login_tokens(reply, Instant::now())
+        login_tokens(reply, Instant::now(), self.app.name)
     }
 
     /// Accepts connections until the redirect comes, and returns its code.
@@ -206,10 +241,10 @@ impl Pending {
 }
 
 /// The tokens of a code exchange. Without a refresh token the login is no use.
-fn login_tokens(reply: TokenReply, now: Instant) -> Result<Tokens, String> {
+fn login_tokens(reply: TokenReply, now: Instant, service: &str) -> Result<Tokens, String> {
     let expires_at = reply.expires_at(now);
     let Some(refresh) = reply.refresh_token.filter(|r| !r.is_empty()) else {
-        return Err("Login failed: Google did not allow lasting access. Try again.".to_string());
+        return Err(format!("Login failed: {service} did not allow lasting access. Try again."));
     };
     Ok(Tokens { email: reply.id_token.as_deref().and_then(jwt_email), expires_at, access: reply.access_token, refresh })
 }
@@ -394,13 +429,15 @@ fn token_error(status: u16, body: &str) -> sync::Error {
     if status == 401 || code == "invalid_grant" { sync::Error::Auth(message) } else { sync::Error::Server(status, message) }
 }
 
-/// The email in an ID token. The token came straight from the token endpoint
+/// The email in an ID token (`email`, else Microsoft's `preferred_username`
+/// when it is an address). The token came straight from the token endpoint
 /// over TLS, so the signature is not checked.
 fn jwt_email(id_token: &str) -> Option<String> {
     let payload = id_token.split('.').nth(1)?;
     let bytes = URL_SAFE_NO_PAD.decode(payload.trim_end_matches('=')).ok()?;
     let claims: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-    claims["email"].as_str().filter(|v| !v.is_empty()).map(str::to_string)
+    let email = claims["email"].as_str().filter(|v| !v.is_empty());
+    email.or_else(|| claims["preferred_username"].as_str().filter(|v| v.contains('@'))).map(str::to_string)
 }
 
 // ---------------------------------------------------------------- helpers
@@ -487,6 +524,7 @@ mod tests {
             client_secret: Some("GOCSPX-secret".to_string()),
             scopes: GOOGLE_SCOPES.iter().map(|s| s.to_string()).collect(),
             extra_auth_params: vec![("access_type".to_string(), "offline".to_string()), ("prompt".to_string(), "consent".to_string())],
+            redirect_host: "127.0.0.1",
         }
     }
 
@@ -555,11 +593,24 @@ mod tests {
         let now = Instant::now();
         let token = id_token(r#"{"iss":"https://accounts.google.com","sub":"1","email":"steve@example.com","email_verified":true}"#);
         let ok = reply(&format!(r#"{{"access_token":"ya29.a","refresh_token":"1//0g","expires_in":3599,"id_token":"{token}"}}"#));
-        let t = login_tokens(ok, now).unwrap();
+        let t = login_tokens(ok, now, "Google").unwrap();
         assert_eq!((t.access.as_str(), t.refresh.as_str(), t.email.as_deref()), ("ya29.a", "1//0g", Some("steve@example.com")));
         assert_eq!(t.expires_at, now + Duration::from_secs(3599));
-        assert!(login_tokens(reply(r#"{"access_token":"ya29.a"}"#), now).unwrap_err().contains("lasting access"));
+        assert!(login_tokens(reply(r#"{"access_token":"ya29.a"}"#), now, "Google").unwrap_err().contains("Google did not allow"));
         assert_eq!(jwt_email("not-a-jwt"), None);
+        // Microsoft: personal accounts may only have preferred_username.
+        assert_eq!(jwt_email(&id_token(r#"{"preferred_username":"steve@outlook.com"}"#)).as_deref(), Some("steve@outlook.com"));
+        assert_eq!(jwt_email(&id_token(r#"{"preferred_username":"+15551234"}"#)), None);
+    }
+
+    #[test]
+    fn microsoft_login_uses_localhost_and_no_secret() {
+        let pending = begin(&microsoft_app()).unwrap();
+        let params = parse_query(pending.url().split_once('?').unwrap().1);
+        assert!(pending.url().starts_with("https://login.microsoftonline.com/common/oauth2/v2.0/authorize?"));
+        assert!(params["redirect_uri"].starts_with("http://localhost:"));
+        assert!(params["scope"].split(' ').any(|s| s == "offline_access"));
+        assert!(microsoft_app().client_secret.is_none());
     }
 
     #[test]

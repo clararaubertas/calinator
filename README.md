@@ -17,7 +17,7 @@ A modern calendar for the terminal. Made for [Omarchy](https://omarchy.org), wor
 - **For scripts and the Omarchy bar:** a CLI with JSON output and `calinator --bar`.
 - **.ics files and webcal links:** import a file, or subscribe to a link (refreshed every hour).
 
-- **Two-way sync** with Google, iCloud and any CalDAV server (Fastmail, Nextcloud, Radicale). Works offline; nothing is lost when both sides change.
+- **Two-way sync** with Google, Outlook / Microsoft 365, iCloud and any CalDAV server (Fastmail, Nextcloud, Radicale). Works offline; nothing is lost when both sides change.
 - **Or a local folder kept by vdirsyncer** (the vdir format khal uses): Calinator reads and writes the `.ics` files, vdirsyncer syncs them.
 
 ## Install
@@ -151,7 +151,8 @@ Press `@` to add an account. Changes sync both ways about every 30 seconds while
 
 - **iCloud:** make an app-specific password at [account.apple.com](https://account.apple.com) (Sign-In and Security → App-Specific Passwords), then enter your Apple ID and that password.
 - **CalDAV** (Fastmail, Nextcloud, mailbox.org, Radicale…): the server address, your user name and password.
-- **Google:** sign in once in the browser. While Calinator's Google app is waiting for Google's review, you see a "Google hasn't verified this app" page: click Advanced → Go to Calinator.
+- **Google:** sign in once in the browser.
+- **Outlook / Microsoft 365** (work, school, or a personal outlook.com / hotmail account): sign in once in the browser. If your organization only allows apps an admin approved, the sign-in page says so and an admin has to allow Calinator once. Outlook keeps one reminder per event (the earliest), can't hold every kind of repeat (Calinator tells you when one won't fit), and emails a meeting's guests itself when its organizer changes it.
 
 Passwords and sign-ins live in the system keyring, never in Calinator's files. Calendar data goes only between your computer and your calendar service.
 

@@ -16,6 +16,9 @@ pub enum Kind {
     /// iCloud: CalDAV with an app-specific password.
     ICloud,
     Google,
+    /// Outlook / Microsoft 365 (work, school or personal Microsoft account),
+    /// through Microsoft Graph.
+    Outlook,
     /// A local folder kept in sync by vdirsyncer (`url` is the folder).
     Vdir,
 }
@@ -26,6 +29,7 @@ impl Kind {
             Kind::CalDav => "CalDAV",
             Kind::ICloud => "iCloud",
             Kind::Google => "Google",
+            Kind::Outlook => "Outlook",
             Kind::Vdir => "Local folder",
         }
     }
