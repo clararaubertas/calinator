@@ -41,6 +41,8 @@ pub struct Settings {
     pub default_reminder: i64,
     /// Show weekends in the week view.
     pub show_weekends: bool,
+    /// Show the side panes (calendars on the left, details on wide screens).
+    pub show_panes: bool,
     /// Days shown in the agenda view.
     pub agenda_days: i64,
     /// Show desktop notifications for reminders.
@@ -78,6 +80,7 @@ impl Default for Settings {
             default_duration: 60,
             default_reminder: 10,
             show_weekends: true,
+            show_panes: true,
             agenda_days: 14,
             notifications: true,
             show_in_bar: true,

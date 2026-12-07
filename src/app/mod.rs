@@ -99,7 +99,7 @@ pub struct App {
     pub side_sel: usize,
     pub dialog: Option<Dialog>,
     pub status: Option<(String, Instant)>,
-    /// Details pane shown (wide screens).
+    /// Details pane shown (wide screens, side panes not hidden).
     pub wide: bool,
     /// Main pane area from the last draw, for mouse clicks.
     pub hit: draw::Hits,
@@ -614,8 +614,13 @@ impl App {
                 }
             }
             Action::NextPane | Action::PrevPane => {
-                let order: Vec<Focus> =
-                    if self.wide { vec![Focus::Side, Focus::Main, Focus::Details] } else { vec![Focus::Side, Focus::Main] };
+                let order: Vec<Focus> = if !self.settings.show_panes {
+                    vec![Focus::Main]
+                } else if self.wide {
+                    vec![Focus::Side, Focus::Main, Focus::Details]
+                } else {
+                    vec![Focus::Side, Focus::Main]
+                };
                 let i = order.iter().position(|f| *f == self.focus).unwrap_or(1);
                 let n = order.len();
                 self.focus = order[if a == Action::NextPane { (i + 1) % n } else { (i + n - 1) % n }];
@@ -706,7 +711,18 @@ impl App {
             Action::Accounts => self.dialog = Some(Dialog::Accounts(accounts::AccountsUi::default())),
             Action::Conflicts => self.dialog = Some(Dialog::Conflicts { sel: 0 }),
             Action::ToggleCalendar => {
+                if !self.settings.show_panes {
+                    self.settings.show_panes = true;
+                    self.save_settings();
+                }
                 self.focus = Focus::Side;
+            }
+            Action::TogglePanes => {
+                self.settings.show_panes = !self.settings.show_panes;
+                if !self.settings.show_panes {
+                    self.focus = Focus::Main;
+                }
+                self.save_settings();
             }
             Action::Themes => self.dialog = Some(Dialog::Themes(prefs::ThemePicker::new(self))),
             Action::Settings => self.dialog = Some(Dialog::Settings(prefs::SettingsUi::default())),

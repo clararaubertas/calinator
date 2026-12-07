@@ -178,18 +178,22 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     }
     let main = Rect { height: area.height - 1, ..area };
     let status = Rect { y: area.y + area.height - 1, height: 1, ..area };
+    // Side panes can be hidden (toggle_panes) to give the calendar the whole width.
+    let panes = app.settings.show_panes;
     let side_w = 28.min(main.width / 4).max(24);
-    app.wide = main.width >= 140;
-    if !app.wide && app.focus == Focus::Details {
+    app.wide = panes && main.width >= 140;
+    if (!app.wide && app.focus == Focus::Details) || (!panes && app.focus == Focus::Side) {
         app.focus = Focus::Main;
     }
     let details_w = if app.wide { (main.width / 4).clamp(36, 48) } else { 0 };
-    let side = Rect { width: side_w, ..main };
-    let mid_x = main.x + side_w + 1;
-    let mid_w = main.width.saturating_sub(side_w + 1 + if app.wide { details_w + 1 } else { 0 });
+    let left_w = if panes { side_w + 1 } else { 0 };
+    let mid_x = main.x + left_w;
+    let mid_w = main.width.saturating_sub(left_w + if app.wide { details_w + 1 } else { 0 });
     let mid = Rect { x: mid_x, width: mid_w, ..main };
 
-    left_pane(f, app, side);
+    if panes {
+        left_pane(f, app, Rect { width: side_w, ..main });
+    }
     match app.view {
         View::Day | View::Week => time_grid(f, app, mid),
         View::Month => month(f, app, mid),
