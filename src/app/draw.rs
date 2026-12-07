@@ -1008,9 +1008,9 @@ fn status_bar(f: &mut Frame, app: &mut App, r: Rect) {
                 parts.push(format!("{} update to v{}", app.keys.hint(Action::Update), rel.version));
             }
             let now = app.now();
-            let on: Vec<&str> = app.calendars.iter().filter(|c| c.enabled).map(|c| c.id.as_str()).collect();
-            let shown: Vec<Event> = app.events.iter().filter(|e| on.contains(&e.calendar.as_str())).cloned().collect();
-            let next = recur::expand(&shown, now, now + Duration::days(2), app.zone)
+            let on = app.settings.next_calendars(&app.calendars);
+            let counted: Vec<Event> = app.events.iter().filter(|e| on.contains(&e.calendar.as_str())).cloned().collect();
+            let next = recur::expand(&counted, now, now + Duration::days(2), app.zone)
                 .into_iter()
                 .filter(|o| !o.all_day && o.start >= now - Duration::minutes(5))
                 .min_by_key(|o| o.start);

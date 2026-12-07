@@ -68,6 +68,8 @@ help = ["?", "f1"]
 
 If the file has a mistake, Calinator keeps using the last good settings and tells you the line (also in `calinator doctor`).
 
+**Leave calendars out of "next":** the next event in the status line and in `calinator --bar` comes from every shown calendar. To skip some (weather, a partner's calendar) while still seeing them in the views, list them by name: `next_skip_calendars = ["Weather", "Holidays"]`.
+
 **Transparent background:** Settings → Transparent background (or `transparent = true` in the file) leaves the theme's background out, so your terminal's own background, transparency or blur shows through. Dialogs stay solid.
 
 | Key | Action |
