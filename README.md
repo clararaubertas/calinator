@@ -161,6 +161,8 @@ Passwords and sign-ins live in the system keyring, never in Calinator's files. C
 
 **Offline?** Changes wait and go up later. **Changed in two places?** The server's version wins, and yours is kept: press `!` to see it and bring it back.
 
+**Answered an invite, but the organizer still sees "awaiting"?** Your answer goes to the organizer as an email ("Accepted: …"), sent by your calendar service. Spam filters sometimes catch these, and a calendar ignores answers that landed in spam. This happens most between different services, e.g. an Outlook / hotmail answer to a Gmail invite. The organizer can mark the answer as "Not spam" (in Gmail, also add a filter "Never send it to Spam" for your address), and you can answer again with `i`. Calinator always sends the answer again when you do.
+
 ```bash
 calinator accounts                                   # list accounts and their state
 echo "$PASSWORD" | calinator accounts add caldav https://caldav.fastmail.com you@fastmail.com

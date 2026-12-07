@@ -2,6 +2,16 @@
 
 The section for a version is its release note on GitHub, and what Calinator shows when you press `U`.
 
+## v0.2.1
+
+- **`b` hides the side panes**, so the calendar gets the whole width (thanks @clararaubertas). Remembered as `show_panes`.
+- **`next_skip_calendars`** in config.toml: calendars (weather, holidays…) that still show but don't count for "next" in the status line and the bar (thanks @clararaubertas).
+- **Invites:** invites from earlier today can be answered too, `i` opens on the selected invite, and an answer you already gave can be changed. Answering always sends your answer to the organizer again.
+- **Outlook:** your own answer to an invite is shown correctly.
+- **↑/↓** leave a long event in one press and step through events side by side at the same time.
+- The details pane and the event window scroll, and stop at the last line.
+- README: what to do when an organizer still sees "awaiting" (answers caught by a spam filter).
+
 ## v0.2.0
 
 - **Outlook / Microsoft 365.** Add a Microsoft account (`@` → `a` → Outlook): work, school, or a personal outlook.com / hotmail account. Calinator syncs every calendar both ways: events, repeats, moved and deleted single instances, guests and their answers, reminders and Teams links. Sign in once in the browser; the sign-in stays in your keyring.
